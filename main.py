@@ -1,65 +1,80 @@
 import numpy as np
-import pygame
+import pygame 
 
-CELL_SIZE = 6
+CELL_SIZE = 12
 SPEED = 10
 FPS = 60
-RANDOM_DENSITY = 0.25 
+RANDOM_DENSITY = 0.2525
+
+def empty_board(rows, cols):
+    return np.zeros((rows, cols), dtype=np.uint8)
+
+
+def random_board(rows, cols):
+    return (np.random.random((rows, cols)) < RANDOM_DENSITY).astype(np.uint8)
+
 
 def count_neighbors(board):
-    """ 
-    Cuenta los vecinos vivos de cada celula usando usando np.roll para dezplazar la matriz de esta forma np.roll(tablero a mover, dezplazamiento, 0 para Y o 1 para X).
     """
-    neighbors = np.zeros(board.shape, dtype=int) 
+    Cuenta los vecinos vivos de cada célula usando np.roll para desplazar la matriz,
+    de esta forma: np.roll(tablero a mover, desplazamiento, 0 para Y o 1 para X).
+    """
+    neighbors = empty_board(*board.shape)
 
-    for dy in [-1, 0, 1]: 
-        for dx in [-1, 0, 1]: 
-            if dy != 0 or dx != 0: 
+    for dy in [-1, 0, 1]:
+        for dx in [-1, 0, 1]:
+            if dy != 0 or dx != 0:
                 neighbors += np.roll(np.roll(board, dy, axis=0), dx, axis=1)
     return neighbors
 
+
 def next_generation(board):
-    neighbors = count_neighbors(board) 
-    alive = board == 1 # Usamos la propiedad de Numpy que podemos operar todo de golpe para obtener una matriz de booleanos donde True es una celula viva y False una muerta.
-    survives = alive & ((neighbors == 2) | (neighbors == 3)) 
+    neighbors = count_neighbors(board)
+    # Se convierte a booleano para que ~ sea una negación lógica y no bit a bit.
+    # Con NumPy se opera todo de golpe: True es una célula viva y False una muerta.
+    alive = board.astype(bool)
+    survives = alive & ((neighbors == 2) | (neighbors == 3))
     born = ~alive & (neighbors == 3)
-    return (survives | born).astype(int)
+    return (survives | born).astype(np.uint8)
 
-def random_board(rows, cols):
-    return (np.random.random((rows, cols)) < RANDOM_DENSITY).astype(int)
 
-def compute_layout(window_size):
-    width, height = window_size
-    cols, rows = width // CELL_SIZE, height // CELL_SIZE 
-    offset_x = (width - (cols * CELL_SIZE)) // 2 
-    offset_y = (height - (rows * CELL_SIZE)) // 2  
-    return rows, cols, (offset_x, offset_y)
-
-def resize_board(board, new_rows, new_cols):    
-    new_board = np.zeros((new_rows, new_cols)).astype(int)
+def resize_board(board, new_rows, new_cols):
+    new_board = empty_board(new_rows, new_cols)
     rows, cols = min(new_rows, board.shape[0]), min(new_cols, board.shape[1])
     new_board[:rows, :cols] = board[:rows, :cols]
     return new_board
 
+
+def compute_layout(window_size):
+    width, height = window_size
+    cols, rows = width // CELL_SIZE, height // CELL_SIZE
+    offset_x = (width - (cols * CELL_SIZE)) // 2
+    offset_y = (height - (rows * CELL_SIZE)) // 2
+    return rows, cols, (offset_x, offset_y)
+
+
 def draw_point(event, board, offset, rows, cols):
-    x, y = event.pos 
-    col, row = (x - offset[0]) // CELL_SIZE, (y - offset[1]) // CELL_SIZE 
-    if 0 <= row < rows and 0 <= col < cols: # Verifica que el click haya sido en el tablero.
-        board[row, col] = 1 - board[row, col] # Invertir el estado, 1 - 1 = 0 y 1 - 0 = 1.
+    x, y = event.pos
+    col, row = (x - offset[0]) // CELL_SIZE, (y - offset[1]) // CELL_SIZE
+    if 0 <= row < rows and 0 <= col < cols:  # Verifica que el clic haya sido en el tablero.
+        board[row, col] ^= 1  # Invierte la célula: 1 pasa a 0 y 0 pasa a 1.
+
 
 def create_window():
-    return pygame.Window(title="", size=pygame.display.get_desktop_sizes()[0], resizable=True) 
+    return pygame.Window(title="Game of Life", size=pygame.display.get_desktop_sizes()[0], resizable=True)
+
 
 def draw_board(screen, board, offset):
-    screen.fill(0) # 0 es negro. 
-    # Surfarray espera una matriz [x, y] y se tiene [y, x] por lo que se da la transpuesta de la matriz.
+    screen.fill(0)  # (0,0,0) es negro.
+    # Surfarray espera una matriz [x, y] y se tiene [y, x], por lo que se usa la transpuesta.
     gray = (board.T * 255).astype(int)
-    rgb = np.repeat(gray[:, :, np.newaxis], 3, axis=2)
-    # Se crea una superficie pequena de 1PX que luego se escala, eso mejora el rendimiento en vez de dibujar cada celula una por una.
-    small = pygame.surfarray.make_surface(rgb)
+    # Se crea una superficie pequeña de 1 px por célula que luego se escala,
+    # eso mejora el rendimiento en vez de dibujar cada célula una por una.
+    small = pygame.surfarray.make_surface(gray)
     rows, cols = board.shape
     big = pygame.transform.scale(small, (cols * CELL_SIZE, rows * CELL_SIZE))
     screen.blit(big, offset)
+
 
 class Game:
 
@@ -69,7 +84,7 @@ class Game:
         self.clock = pygame.time.Clock()
         self.window_size = self.window.get_surface().get_size()
         self.rows, self.cols, self.offset = compute_layout(self.window_size)
-        self.board = np.zeros((self.rows, self.cols)).astype(int)
+        self.board = empty_board(self.rows, self.cols)
         self.paused = True
         self.generation = 0
         self.elapsed_ms = 0
@@ -91,7 +106,7 @@ class Game:
                 elif event.key == pygame.K_r and self.paused:
                     self.board, self.generation = random_board(self.rows, self.cols), 0
                 elif event.key == pygame.K_e and self.paused:
-                    self.board, self.generation = np.zeros((self.rows, self.cols)).astype(int), 0
+                    self.board, self.generation = empty_board(self.rows, self.cols), 0
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and self.paused:
                 draw_point(event, self.board, self.offset, self.rows, self.cols)
 
@@ -122,4 +137,6 @@ class Game:
 
         pygame.quit()
 
-Game().run()
+
+if __name__ == "__main__":
+    Game().run()

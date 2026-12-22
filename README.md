@@ -1,4 +1,4 @@
-# The Mathematics of Conway's Game of Life
+# Conway's Game of Life
 
 ## Contents
 

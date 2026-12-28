@@ -31,16 +31,31 @@ Every cell is alive (1) or dead (0). Each generation is computed for all cells a
 
 This rule is written **B3/S23** (Birth on 3, Survival on 2 or 3).
 
+**Install and run**
+
+You need Python 3.10 or later. The program uses [pygame-ce](https://pyga.me), the community edition of pygame. If the original `pygame` is installed in the same environment, uninstall it first, because both use the same module name.
+
+```
+python3 -m venv .venv
+source .venv/bin/activate        # on Windows: .venv\Scripts\activate
+pip install numpy pygame-ce
+python main.py
+```
+
 **Controls**
 
 | Input | Action |
 |---|---|
 | `Space` | Pause or run |
-| `R` | Random board (paused) |
-| `E` | Erase (paused) |
+| `Up` / `Down` | Change the speed (1 to 60 generations per second) |
+| `N` | Advance one generation (while paused) |
+| `R` | Random board (while paused) |
+| `E` | Erase (while paused) |
 | Left click | Toggle a cell (while paused) |
+| Left drag | Draw, or erase if the drag starts on a live cell (while paused) |
+| `1` to `5` | Place a pattern at the cursor (while paused): glider, lightweight spaceship, R-pentomino, acorn, diehard |
 
-The window can also be resized.
+The title bar shows the generation, the number of live cells and the speed. The window can also be resized.
 
 ---
 
@@ -107,7 +122,7 @@ Let $`S_y`$ and $`S_x`$ shift a configuration cyclically by one row and one colu
 S_y^{m}=S_x^{n}=I .
 ```
 
-The double loop in `count_neighbors` adds the 8 non-trivial shifts, so
+Adding the 8 non-trivial shifts gives the neighbour count:
 
 ```math
 N_x=\Big(\sum_{a,b\in\lbrace-1,0,1\rbrace}S_y^{a}S_x^{b}-I\Big)x .
@@ -121,13 +136,13 @@ The sum over all 9 offsets factorizes:
 \sum_{a,b}S_y^{a}S_x^{b}=\big(S_y^{-1}+I+S_y\big)\big(S_x^{-1}+I+S_x\big).
 ```
 
-So the $3\times3$ box sum needs only **4 calls to `np.roll`** instead of 16 (two for each of the 8 neighbours). The result is identical:
+So the $3\times3$ box sum needs only **4 calls to `np.roll`** instead of 16 (two for each of the 8 neighbours). The result is identical, and this is how the program counts:
 
 ```python
-def count_neighbors_fast(board):
-    rows = board + np.roll(board, 1, 0) + np.roll(board, -1, 0)   # 3 cells vertically
-    box  = rows  + np.roll(rows,  1, 1) + np.roll(rows,  -1, 1)   # 3x3 box sum
-    return box - board                                            # remove the centre
+def count_neighbors(board):
+    columns = board + np.roll(board, 1, axis=0) + np.roll(board, -1, axis=0)
+    blocks = columns + np.roll(columns, 1, axis=1) + np.roll(columns, -1, axis=1)
+    return blocks - board  # A cell is not its own neighbor.
 ```
 
 ### 3.3 Fourier diagonalization
@@ -203,13 +218,13 @@ In graph terms, $\Phi$ defines a **functional graph** on $`X_{m,n}`$: every node
 
 ### 6.1 How large is the state space?
 
-A $1920\times1080$ window with `CELL_SIZE = 6` gives a $180\times320$ board with $57{,}600$ cells:
+A $1920\times1080$ window with `CELL_SIZE = 12` gives a $90\times160$ board with $14{,}400$ cells:
 
 ```math
-|X|=2^{57600}\approx10^{17339}.
+|X|=2^{14400}\approx10^{4335}.
 ```
 
-The bound $\tau+p\le2^{57600}$ is useless in practice, so behaviour on large boards has to be explored experimentally.
+The bound $\tau+p\le2^{14400}$ is useless in practice, so behaviour on large boards has to be explored experimentally.
 
 ### 6.2 Exact computation on tiny tori
 
@@ -365,7 +380,7 @@ Each cell is independently alive with probability $\rho=0.25$, so the initial po
 \mathbb E[P_0]=\rho mn,\qquad \mathrm{Var}[P_0]=mn \rho(1-\rho).
 ```
 
-On the $180\times320$ board the mean is $14{,}400$ with standard deviation about $104$, a relative fluctuation of 0.7%.
+On the $90\times160$ board the mean is $3{,}600$ with standard deviation about $52$, a relative fluctuation of 1.4%.
 
 ### 10.2 The first generation is exact
 
@@ -411,13 +426,13 @@ After the first step, neighbouring cells are **correlated**, so the independence
 
 ## 12. Other maths in the code
 
-**Layout.** For a window of $W\times H$ pixels there are $n=\lfloor W/6\rfloor$ columns and $m=\lfloor H/6\rfloor$ rows. The board is centred with offsets $`o_x=\lfloor(W-6n)/2\rfloor`$ and $`o_y=\lfloor(H-6m)/2\rfloor`$, each at most 2 pixels.
+**Layout.** For a window of $W\times H$ pixels there are $n=\lfloor W/12\rfloor$ columns and $m=\lfloor H/12\rfloor$ rows. The board is centred with offsets $`o_x=\lfloor(W-12n)/2\rfloor`$ and $`o_y=\lfloor(H-12m)/2\rfloor`$, each at most 5 pixels.
 
-**Mouse to cell.** A click at pixel $(x,y)$ maps to column $`\lfloor(x-o_x)/6\rfloor`$ and row $`\lfloor(y-o_y)/6\rfloor`$. Toggling is $s\mapsto1-s$, which is its own inverse.
+**Mouse to cell.** A click at pixel $(x,y)$ maps to column $`\lfloor(x-o_x)/12\rfloor`$ and row $`\lfloor(y-o_y)/12\rfloor`$. Toggling is $s\mapsto1-s$, which is its own inverse. A drag gives the new value of its first cell to every cell on the line between consecutive mouse positions, so fast movements leave no gaps.
 
 **Resizing.** `resize_board` copies the overlapping block and pads the rest with dead cells. The result lives on a different torus (Section 5).
 
-**Time stepping.** With `SPEED = 10` the interval is $\Delta=100$ ms. An accumulator $e$ gains the frame time, the loop runs $g=\lfloor e/\Delta\rfloor$ generations and keeps $e-g\Delta$. The average is 10 generations per second at any frame rate, as long as computation keeps up. Resetting `elapsed_ms` on pause avoids a burst on resume.
+**Time stepping.** At the initial speed (`SPEED = 10`) the interval is $\Delta=100$ ms. An accumulator $e$ gains the frame time, the loop runs $g=\lfloor e/\Delta\rfloor$ generations and keeps $e-g\Delta$. The average is 10 generations per second at any frame rate, as long as computation keeps up. Each frame adds at most `MAX_FRAME_MS = 250` ms, so a long freeze does not cause a burst, and neither does resuming, because pausing resets `elapsed_ms`.
 
 **Drawing.** `surfarray` indexes `[x, y]` while the board is `[row, column]`, hence `board.T`. A one-pixel-per-cell image is scaled by `CELL_SIZE` in a single `pygame.transform.scale` call.
 
@@ -519,7 +534,7 @@ On a torus the gliders eventually come around and hit the gun.
 
 ### 13.6 Placing patterns in the program
 
-The program only toggles single cells. This helper stamps a whole pattern, wrapping around the edges:
+Keys `1` to `5` place these patterns while paused, with the top-left corner at the cursor. `stamp` writes the cells, wrapping around the edges:
 
 ```python
 PATTERNS = {
@@ -531,23 +546,15 @@ PATTERNS = {
 }
 
 def stamp(board, pattern, row, col):
-    """Write a pattern with its top-left corner at (row, col), wrapping like the torus."""
+    """Write a pattern with its top-left corner at (row, col), wrapping around the edges."""
     rows, cols = board.shape
     for i, line in enumerate(pattern):
-        for j, ch in enumerate(line):
-            if ch == "O":
+        for j, char in enumerate(line):
+            if char == "O":
                 board[(row + i) % rows, (col + j) % cols] = 1
 ```
 
-To bind the patterns to keys `1`–`5` while paused, add this to the `KEYDOWN` branch of `handle_events`:
-
-```python
-elif self.paused and pygame.K_1 <= event.key <= pygame.K_5:
-    name = list(PATTERNS)[event.key - pygame.K_1]
-    x, y = pygame.mouse.get_pos()
-    col, row = (x - self.offset[0]) // CELL_SIZE, (y - self.offset[1]) // CELL_SIZE
-    stamp(self.board, PATTERNS[name], row, col)
-```
+To add a pattern, add an entry to `PATTERNS`. The keys follow the order of the dictionary, up to `9`.
 
 ---
 
